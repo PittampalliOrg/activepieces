@@ -56,6 +56,8 @@ import { flagModule } from './flags/flag.module'
 import { flagHooks } from './flags/flags.hooks'
 import { flowBackgroundJobs } from './flows/flow/flow.jobs'
 import { humanInputModule } from './flows/flow/human-input/human-input.module'
+import { daprConnectionController } from './app-connection/dapr-connection-controller'
+import { daprCallbackController } from './flows/flow-run/dapr-callback-controller'
 import { flowRunModule } from './flows/flow-run/flow-run-module'
 import { flowModule } from './flows/flow.module'
 import { folderModule } from './flows/folder/folder.module'
@@ -191,6 +193,8 @@ export const setupApp = async (app: FastifyInstance): Promise<FastifyInstance> =
     await app.register(pieceModule)
     await app.register(flowModule)
     await app.register(flowRunModule)
+    await app.register(daprCallbackController, { prefix: '/v1/dapr' })
+    await app.register(daprConnectionController, { prefix: '/v1/dapr' })
     await app.register(webhookModule)
     await app.register(appConnectionModule)
     await app.register(openapiModule)

@@ -175,6 +175,10 @@ const systemPropValidators: {
         }
         return true
     },
+
+    // Dapr execution engine
+    [AppSystemProp.EXECUTION_ENGINE]: stringValidator,
+    [AppSystemProp.WORKFLOW_ORCHESTRATOR_URL]: urlValidator,
 }
 
 

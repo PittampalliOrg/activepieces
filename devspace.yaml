@@ -1,0 +1,321 @@
+# DevSpace Configuration for Activepieces (Daprized)
+# Replaces the Helm-deployed AP container with a dev container running from source.
+# Reuses existing PostgreSQL and Redis from Helm subcharts.
+#
+# Usage:
+#   devspace dev       # Start development mode
+#   devspace enter     # Shell into container
+#   devspace purge     # Clean up devspace resources
+
+version: v2beta1
+name: activepieces
+
+# ============================================================================
+# Variables
+# ============================================================================
+vars:
+  APP_NAME: activepieces
+  NAMESPACE: activepieces
+  LOCAL_API_PORT: "3333"
+  CONTAINER_API_PORT: "3000"
+  LOCAL_UI_PORT: "4200"
+  CONTAINER_UI_PORT: "4200"
+
+  # Registry configuration
+  GITEA_HOST:
+    default: "gitea.cnoe.localtest.me:8443"
+  GITEA_USER:
+    default: "giteaadmin"
+
+  # Resource configuration
+  CPU_REQUEST:
+    default: "500m"
+  CPU_LIMIT:
+    default: "4"
+  MEMORY_REQUEST:
+    default: "2Gi"
+  MEMORY_LIMIT:
+    default: "8Gi"
+
+  # Query currently deployed image from Kubernetes
+  CURRENT_PRODUCTION_IMAGE:
+    command: |
+      kubectl get deployment ${APP_NAME} -n ${NAMESPACE} -o jsonpath='{.spec.template.spec.containers[0].image}' 2>/dev/null ||
+      echo "activepieces/activepieces:0.77.6"
+    default: "activepieces/activepieces:0.77.6"
+
+# ============================================================================
+# Development Configuration
+# ============================================================================
+dev:
+  app:
+    # Target the Helm-deployed activepieces deployment
+    namespace: ${NAMESPACE}
+    imageSelector: activepieces/activepieces
+    container: activepieces
+
+    # Use shared devcontainer with Bun pre-installed
+    devImage: ${GITEA_HOST}/${GITEA_USER}/nodejs-22-devspace:latest
+    workingDir: /app
+
+    # Resource requirements for development
+    resources:
+      requests:
+        cpu: ${CPU_REQUEST}
+        memory: ${MEMORY_REQUEST}
+      limits:
+        cpu: ${CPU_LIMIT}
+        memory: ${MEMORY_LIMIT}
+
+    # Command to run in the container
+    command:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        echo "=== DevSpace Development Container (Activepieces Daprized) ==="
+        echo "Replacing production image: ${CURRENT_PRODUCTION_IMAGE}"
+        echo ""
+
+        # Install Bun if not present
+        if ! command -v bun >/dev/null 2>&1; then
+          echo "Installing Bun..."
+          curl -fsSL https://bun.sh/install | bash
+          export BUN_INSTALL="$HOME/.bun"
+          export PATH="$BUN_INSTALL/bin:$PATH"
+        fi
+        export PATH="$HOME/.bun/bin:$PATH"
+        echo "Bun version: $(bun --version)"
+
+        # Enable corepack for npm/npx
+        corepack enable 2>/dev/null || true
+
+        echo "Checking dependencies..."
+        if [ ! -d "node_modules" ] || [ ! -f "node_modules/.bun-lock-hash" ] || \
+           [ "$(cat node_modules/.bun-lock-hash 2>/dev/null)" != "$(md5sum bun.lock | cut -d' ' -f1)" ]; then
+          echo "Installing dependencies..."
+          bun install --frozen-lockfile
+          md5sum bun.lock | cut -d' ' -f1 > node_modules/.bun-lock-hash
+        else
+          echo "Dependencies up to date (cached)"
+        fi
+
+        # Add node_modules/.bin to PATH
+        export PATH="/app/node_modules/.bin:$PATH"
+
+        echo ""
+        echo "Starting Activepieces dev server (API + Engine)..."
+        echo "  API will be on port ${CONTAINER_API_PORT}"
+        echo "  Frontend will be built separately or served via nginx"
+        echo ""
+
+        # Run UI + API + Engine concurrently
+        # UI (Vite/React) on port 4200, proxies /api → localhost:3000
+        # API (Fastify) on port 3000
+        # Engine (webpack) for sandbox execution
+        exec npx concurrently \
+          -n "GUI,API,ENG" \
+          -c "bgBlue.bold,bgGreen.bold,bgRed.bold" \
+          "npx nx serve react-ui" \
+          "npx nx serve server-api" \
+          "npx nx serve engine"
+
+    # File synchronization
+    sync:
+      # Main sync: everything except pieces community (too large — 613 piece dirs)
+      - path: ./:/app
+        initialSync: mirrorLocal
+        startContainer: true
+        waitInitialSync: true
+        onUpload:
+          restartContainer: false
+        excludePaths:
+          # Build artifacts
+          - node_modules/
+          - dist/
+          - .nx/
+          - .angular/
+          - coverage/
+          # Dev tooling
+          - .devspace/
+          - .git/
+          - .github/
+          - .idea/
+          - .vscode/
+          - .cursor/
+          # Pieces (synced selectively below)
+          - packages/pieces/
+          # Docker files
+          - Dockerfile
+          - docker-compose*.yml
+          - docker-entrypoint.sh
+          - .dockerignore
+          # Docs and config
+          - docs/
+          - "*.md"
+          - "*.log"
+          - LICENSE
+          - .all-contributorsrc
+          - /assets/
+          - .husky/
+          - .devcontainer/
+          # Test files
+          - packages/tests/
+          - jest.config.ts
+          - jest.preset.js
+      # Selective sync for pieces framework + common (needed by engine and server)
+      - path: ./packages/pieces/community/framework:/app/packages/pieces/community/framework
+        initialSync: mirrorLocal
+        waitInitialSync: true
+        onUpload:
+          restartContainer: false
+        excludePaths:
+          - node_modules/
+          - dist/
+      - path: ./packages/pieces/community/common:/app/packages/pieces/community/common
+        initialSync: mirrorLocal
+        waitInitialSync: true
+        onUpload:
+          restartContainer: false
+        excludePaths:
+          - node_modules/
+          - dist/
+      - path: ./packages/pieces/custom:/app/packages/pieces/custom
+        initialSync: mirrorLocal
+        waitInitialSync: true
+        onUpload:
+          restartContainer: false
+        excludePaths:
+          - node_modules/
+          - dist/
+      # Pieces directly imported by server-api (app-event-routing.module.ts)
+      - path: ./packages/pieces/community/facebook-leads:/app/packages/pieces/community/facebook-leads
+        initialSync: mirrorLocal
+        waitInitialSync: true
+        onUpload:
+          restartContainer: false
+        excludePaths:
+          - node_modules/
+          - dist/
+      - path: ./packages/pieces/community/intercom:/app/packages/pieces/community/intercom
+        initialSync: mirrorLocal
+        waitInitialSync: true
+        onUpload:
+          restartContainer: false
+        excludePaths:
+          - node_modules/
+          - dist/
+      - path: ./packages/pieces/community/slack:/app/packages/pieces/community/slack
+        initialSync: mirrorLocal
+        waitInitialSync: true
+        onUpload:
+          restartContainer: false
+        excludePaths:
+          - node_modules/
+          - dist/
+      - path: ./packages/pieces/community/square:/app/packages/pieces/community/square
+        initialSync: mirrorLocal
+        waitInitialSync: true
+        onUpload:
+          restartContainer: false
+        excludePaths:
+          - node_modules/
+          - dist/
+
+    # Patches to configure the pod for development
+    patches:
+      - op: remove
+        path: spec.containers.name=activepieces.livenessProbe
+      - op: remove
+        path: spec.containers.name=activepieces.readinessProbe
+      # Fix port mismatch: stock AP uses nginx on port 80, but dev runs API on 3000
+      # and UI on 4200. The K8s Service targets named port "http" — point it at 4200
+      # so the ingress serves the UI (which proxies /api → 3000 internally).
+      - op: replace
+        path: spec.containers.name=activepieces.ports
+        value:
+          - containerPort: 4200
+            name: http
+            protocol: TCP
+          - containerPort: 3000
+            name: api
+            protocol: TCP
+      - op: replace
+        path: spec.containers.name=activepieces.securityContext
+        value:
+          runAsUser: 0
+          runAsGroup: 0
+          runAsNonRoot: false
+          allowPrivilegeEscalation: false
+      - op: replace
+        path: spec.securityContext
+        value:
+          fsGroup: 1001
+          runAsNonRoot: false
+
+    # Port forwarding for development
+    ports:
+      - port: "${LOCAL_API_PORT}:${CONTAINER_API_PORT}"
+      - port: "${LOCAL_UI_PORT}:${CONTAINER_UI_PORT}"
+
+    # SSH access for debugging
+    ssh:
+      enabled: true
+      localPort: 2224
+
+    # Environment variables for development
+    env:
+      - name: NODE_ENV
+        value: development
+      - name: AP_ENVIRONMENT
+        value: dev
+      - name: AP_EDITION
+        value: ce
+      - name: AP_EXECUTION_MODE
+        value: UNSANDBOXED
+      - name: AP_LOG_LEVEL
+        value: debug
+      - name: AP_LOG_PRETTY
+        value: "true"
+      - name: AP_TELEMETRY_ENABLED
+        value: "false"
+      - name: AP_FRONTEND_URL
+        value: "https://activepieces.cnoe.localtest.me:8443"
+      - name: AP_ENABLE_FLOW_ON_PUBLISH
+        value: "true"
+      # Database (reuse Helm-deployed PostgreSQL)
+      - name: AP_DB_TYPE
+        value: POSTGRES
+      - name: AP_POSTGRES_DATABASE
+        value: activepieces
+      - name: AP_POSTGRES_HOST
+        value: activepieces-postgresql
+      - name: AP_POSTGRES_PORT
+        value: "5432"
+      - name: AP_POSTGRES_USERNAME
+        value: activepieces
+      - name: AP_POSTGRES_PASSWORD
+        value: activepieces
+      # Redis (reuse Helm-deployed Redis)
+      - name: AP_REDIS_HOST
+        value: activepieces-redis-master
+      - name: AP_REDIS_PORT
+        value: "6379"
+      - name: AP_REDIS_TYPE
+        value: DEFAULT
+      - name: AP_REDIS_PASSWORD
+        value: activepieces
+      # Engine executable path (for dev, point to dist)
+      - name: AP_ENGINE_EXECUTABLE_PATH
+        value: dist/packages/engine/main.js
+      # Dapr execution engine (Phase 1 feature flag)
+      # Set to 'dapr' to route EXECUTE_FLOW to workflow-orchestrator
+      # Set to anything else (or omit) to use default BullMQ path
+      - name: AP_EXECUTION_ENGINE
+        value: dapr
+      # Orchestrator URL (for Dapr execution mode)
+      - name: AP_WORKFLOW_ORCHESTRATOR_URL
+        value: "http://workflow-orchestrator.workflow-builder.svc.cluster.local:8080"
+      # Internal URL for callbacks from orchestrator back to AP (no SSL, cluster-internal)
+      - name: AP_INTERNAL_URL
+        value: "http://activepieces.activepieces.svc.cluster.local:3000"

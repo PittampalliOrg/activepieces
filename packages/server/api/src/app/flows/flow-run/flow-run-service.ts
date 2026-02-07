@@ -26,6 +26,7 @@ import {
     UploadLogsBehavior,
     WorkerJobType,
 } from '@activepieces/shared'
+import { executeFlowViaDapr } from './dapr-executor'
 import { context, propagation, trace } from '@opentelemetry/api'
 import { FastifyBaseLogger } from 'fastify'
 import { StatusCodes } from 'http-status-codes'
@@ -54,6 +55,7 @@ const tracer = trace.getTracer('flow-run-service')
 export const WEBHOOK_TIMEOUT_MS = system.getNumberOrThrow(AppSystemProp.WEBHOOK_TIMEOUT_SECONDS) * 1000
 export const flowRunRepo = repoFactory<FlowRun>(FlowRunEntity)
 const USE_SIGNED_URL = system.getBoolean(AppSystemProp.S3_USE_SIGNED_URLS) ?? false
+const EXECUTION_ENGINE = system.get(AppSystemProp.EXECUTION_ENGINE) ?? 'bullmq'
 
 export const flowRunService = (log: FastifyBaseLogger) => ({
     async upsert({ id, projectId }: { id: FlowRunId, projectId: ProjectId }): Promise<FlowRun> {
@@ -577,6 +579,28 @@ function returnHandlerId(pauseMetadata: PauseMetadata | undefined, requestId: st
 
 
 async function addToQueue(params: AddToQueueParams, log: FastifyBaseLogger): Promise<FlowRun> {
+    // Feature flag: route to Dapr workflow orchestrator instead of BullMQ
+    if (EXECUTION_ENGINE === 'dapr') {
+        log.info({
+            flowRunId: params.flowRun.id,
+            engine: 'dapr',
+        }, '[addToQueue] Routing to Dapr workflow orchestrator')
+
+        await executeFlowViaDapr({
+            flowRun: params.flowRun,
+            platformId: params.platformId,
+            payload: params.payload,
+            executeTrigger: params.executeTrigger,
+            executionType: params.executionType,
+            progressUpdateType: params.progressUpdateType,
+            synchronousHandlerId: params.synchronousHandlerId,
+            httpRequestId: params.httpRequestId,
+        }, log)
+
+        return params.flowRun
+    }
+
+    // Default: BullMQ path
     const logsFileId = params.flowRun.logsFileId ?? apId()
     const logsUploadUrl = await flowRunLogsService(log).constructUploadUrl({
         logsFileId,
