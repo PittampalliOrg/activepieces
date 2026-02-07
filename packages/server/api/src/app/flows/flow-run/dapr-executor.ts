@@ -194,6 +194,8 @@ function buildCallbackUrl(): string {
     const internalUrl = system.get(AppSystemProp.INTERNAL_URL)
     const frontendUrl = system.get(WorkerSystemProp.FRONTEND_URL)
     const baseUrl = internalUrl ?? frontendUrl ?? 'http://localhost:3000'
+    // AP_INTERNAL_URL uses K8s service port 80, which routes to the Vite proxy
+    // on targetPort 4200. The Vite proxy expects /api/v1/... and forwards to Fastify.
     return `${baseUrl}/api/v1/dapr/flow-run-callback`
 }
 

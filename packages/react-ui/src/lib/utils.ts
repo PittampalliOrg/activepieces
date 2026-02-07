@@ -404,6 +404,8 @@ export const routesThatRequireProjectId = {
   settings: '/settings',
   releases: '/releases',
   singleRelease: '/releases/:releaseId',
+  daprMonitor: '/dapr-monitor',
+  singleDaprMonitor: '/dapr-monitor/:instanceId',
 };
 
 export const isMac = () => {

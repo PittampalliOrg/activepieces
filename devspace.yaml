@@ -317,5 +317,7 @@ dev:
       - name: AP_WORKFLOW_ORCHESTRATOR_URL
         value: "http://workflow-orchestrator.workflow-builder.svc.cluster.local:8080"
       # Internal URL for callbacks from orchestrator back to AP (no SSL, cluster-internal)
+      # Uses K8s service port 80 (→ targetPort 4200 Vite proxy → Fastify on 3000).
+      # buildCallbackUrl() uses /api/v1/ prefix since it goes through the Vite proxy.
       - name: AP_INTERNAL_URL
-        value: "http://activepieces.activepieces.svc.cluster.local:3000"
+        value: "http://activepieces.activepieces.svc.cluster.local:80"

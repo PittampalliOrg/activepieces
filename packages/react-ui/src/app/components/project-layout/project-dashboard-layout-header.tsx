@@ -1,5 +1,6 @@
 import { t } from 'i18next';
 import {
+  Activity,
   ChevronDown,
   History,
   Link2,
@@ -88,6 +89,13 @@ export const ProjectDashboardLayoutHeader = () => {
         checkAccess(Permission.READ_PROJECT_RELEASE) &&
         !isEmbedded,
       show: project.releasesEnabled,
+    },
+    {
+      to: authenticationSession.appendProjectRoutePrefix('/dapr-monitor'),
+      icon: Activity,
+      label: t('Dapr Monitor'),
+      hasPermission: checkAccess(Permission.READ_RUN),
+      show: true,
     },
   ];
 

@@ -53,6 +53,8 @@ import { PlatformTemplatesPage } from '../routes/platform/setup/templates';
 import UsersPage from '../routes/platform/users';
 import { ProjectReleasesPage } from '../routes/project-release';
 import ViewRelease from '../routes/project-release/view-release';
+import { DaprMonitorPage } from '../routes/dapr-monitor';
+import { DaprMonitorDetailPage } from '../routes/dapr-monitor/id';
 import { RunsPage } from '../routes/runs';
 import { FlowRunPage } from '../routes/runs/id';
 import { SignInPage } from '../routes/sign-in';
@@ -168,6 +170,28 @@ const routes = [
         <RoutePermissionGuard permission={Permission.READ_RUN}>
           <PageTitle title="Runs">
             <RunsPage />
+          </PageTitle>
+        </RoutePermissionGuard>
+      </ProjectDashboardLayout>
+    ),
+  }),
+  ...ProjectRouterWrapper({
+    path: routesThatRequireProjectId.singleDaprMonitor,
+    element: (
+      <RoutePermissionGuard permission={Permission.READ_RUN}>
+        <PageTitle title="Dapr Execution">
+          <DaprMonitorDetailPage />
+        </PageTitle>
+      </RoutePermissionGuard>
+    ),
+  }),
+  ...ProjectRouterWrapper({
+    path: routesThatRequireProjectId.daprMonitor,
+    element: (
+      <ProjectDashboardLayout>
+        <RoutePermissionGuard permission={Permission.READ_RUN}>
+          <PageTitle title="Dapr Monitor">
+            <DaprMonitorPage />
           </PageTitle>
         </RoutePermissionGuard>
       </ProjectDashboardLayout>
